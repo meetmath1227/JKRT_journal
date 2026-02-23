@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JKTR 最新文章</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #34495e;
+            --accent-color: #3498db;
+            --bg-color: #f8f9fa;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: #333;
+            line-height: 1.6;
+            margin: 0;
+            padding: 0;
+        }
+        header {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 2rem 1rem;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        header h1 {
+            margin: 0;
+            font-size: 1.8rem;
+        }
+        header p {
+            margin: 0.5rem 0 0;
+            font-size: 1rem;
+            color: #bdc3c7;
+        }
+        main {
+            max-width: 800px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            background: white;
+            padding: 1rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .controls label {
+            font-weight: bold;
+            color: var(--primary-color);
+        }
+        .controls input {
+            width: 60px;
+            padding: 0.3rem;
+            margin: 0 0.5rem;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            text-align: center;
+        }
+        button {
+            padding: 0.6rem 1.2rem;
+            cursor: pointer;
+            border: none;
+            background: var(--accent-color);
+            color: white;
+            border-radius: 4px;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #2980b9;
+        }
+        button:disabled {
+            background: #95a5a6;
+            cursor: not-allowed;
+        }
+        .article-card {
+            background: white;
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            border-left: 4px solid var(--accent-color);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .article-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        .article-title {
+            margin: 0 0 0.5rem 0;
+            font-size: 1.2rem;
+        }
+        .article-title a {
+            color: var(--primary-color);
+            text-decoration: none;
+        }
+        .article-title a:hover {
+            color: var(--accent-color);
+            text-decoration: underline;
+        }
+        .article-authors {
+            font-style: italic;
+            color: #666;
+            font-size: 0.95rem;
+            margin-bottom: 0.5rem;
+        }
+        .article-meta {
+            font-size: 0.85rem;
+            color: #888;
+            display: flex;
+            justify-content: space-between;
+        }
+        .status-msg {
+            text-align: center;
+            font-size: 1.1rem;
+            color: #666;
+            padding: 1rem;
+        }
+        .error {
+            color: #e74c3c;
+            background: #fadbd8;
+            border-radius: 8px;
+        }
+        .load-more-container {
+            text-align: center;
+            margin: 2rem 0;
+            display: none; /* 默认隐藏，加载成功后显示 */
+        }
+        .load-more-container button {
+            background: var(--primary-color);
+            width: 100%;
+            max-width: 300px;
+        }
+        .load-more-container button:hover {
+            background: var(--secondary-color);
+        }
+        footer {
+            text-align: center;
+            padding: 2rem;
+            color: #7f8c8d;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Journal of Knot Theory and Its Ramifications</h1>
+        <p>最新发表文章自动追踪 (基于 Crossref API)</p>
+    </header>
+
+    <main>
+        <div class="controls">
+            <div>
+                <label for="fetch-count">每次加载篇数：</label>
+                <input type="number" id="fetch-count" value="10" min="1" max="50">
+            </div>
+            <button id="refresh-btn" onclick="fetchArticles(false)">🔄 重新加载</button>
+        </div>
+
+        <div id="articles-container">
+            <div class="status-msg">正在向 Crossref 数据库请求最新数据，请稍候...</div>
+        </div>
+
+        <div class="load-more-container" id="load-more-container">
+            <button id="load-more-btn" onclick="fetchArticles(true)">⬇️ 再加载 <span id="btn-count">10</span> 篇</button>
+        </div>
+    </main>
+
+    <footer>
+        <p>数据由 Crossref API 提供 | 仅供学术交流使用</p>
+    </footer>
+
+    <script>
+        const ISSN = '0218-2165';
+        let currentOffset = 0; // 记录当前已经加载了多少篇文章
+
+        function formatAuthors(authors) {
+            if (!authors || authors.length === 0) return '未知作者';
+            return authors.map(author => {
+                return `${author.given || ''} ${author.family || ''}`.trim();
+            }).join(', ');
+        }
+
+        function formatDate(dateObj) {
+            if (!dateObj || !dateObj['date-parts'] || !dateObj['date-parts'][0]) return '未知日期';
+            const parts = dateObj['date-parts'][0];
+            const year = parts[0];
+            const month = parts[1] ? String(parts[1]).padStart(2, '0') : '01';
+            const day = parts[2] ? String(parts[2]).padStart(2, '0') : '01';
+            return `${year}-${month}-${day}`;
+        }
+
+        // 核心获取函数：isLoadMore 决定是重新覆盖还是在底部追加
+        async function fetchArticles(isLoadMore = false) {
+            const container = document.getElementById('articles-container');
+            const loadMoreContainer = document.getElementById('load-more-container');
+            const loadMoreBtn = document.getElementById('load-more-btn');
+            const refreshBtn = document.getElementById('refresh-btn');
+            
+            // 获取用户设置的加载数量
+            let fetchCount = parseInt(document.getElementById('fetch-count').value);
+            if (isNaN(fetchCount) || fetchCount < 1) fetchCount = 10;
+
+            // 更新按钮状态，防止重复点击
+            refreshBtn.disabled = true;
+            loadMoreBtn.disabled = true;
+
+            if (!isLoadMore) {
+                currentOffset = 0; // 重新加载时归零
+                container.innerHTML = '<div class="status-msg">正在请求最新数据，请稍候...</div>';
+                loadMoreContainer.style.display = 'none';
+            } else {
+                // 如果是加载更多，在底部添加一个提示
+                const loadingMsg = document.createElement('div');
+                loadingMsg.id = 'append-loading';
+                loadingMsg.className = 'status-msg';
+                loadingMsg.innerText = '正在加载更多文章...';
+                container.appendChild(loadingMsg);
+            }
+
+            try {
+                // 加入 offset 参数实现分页
+                const url = `https://api.crossref.org/journals/${ISSN}/works?sort=published&order=desc&rows=${fetchCount}&offset=${currentOffset}`;
+                const response = await fetch(url);
+                
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                
+                const data = await response.json();
+                const items = data.message.items;
+
+                // 如果是首次加载，清空容器
+                if (!isLoadMore) {
+                    container.innerHTML = '';
+                } else {
+                    // 移除追加时的加载提示
+                    const appendLoading = document.getElementById('append-loading');
+                    if (appendLoading) appendLoading.remove();
+                }
+
+                if (items.length === 0) {
+                    if (!isLoadMore) {
+                        container.innerHTML = '<div class="status-msg error">暂未找到近期文章。</div>';
+                    } else {
+                        alert("没有更多文章了！");
+                        loadMoreContainer.style.display = 'none';
+                    }
+                } else {
+                    // 渲染文章卡片
+                    items.forEach(item => {
+                        const title = item.title ? item.title[0] : '无标题';
+                        const url = item.URL || '#';
+                        const authors = formatAuthors(item.author);
+                        const publishDate = formatDate(item.published || item.created);
+                        const doi = item.DOI || '无 DOI';
+
+                        const card = document.createElement('div');
+                        card.className = 'article-card';
+                        card.innerHTML = `
+                            <h2 class="article-title"><a href="${url}" target="_blank" rel="noopener noreferrer">${title}</a></h2>
+                            <div class="article-authors">${authors}</div>
+                            <div class="article-meta">
+                                <span>📅 出版日期: ${publishDate}</span>
+                                <span>🔗 DOI: ${doi}</span>
+                            </div>
+                        `;
+                        container.appendChild(card);
+                    });
+
+                    // 成功加载后，增加 offset 以便下次加载更多
+                    currentOffset += fetchCount;
+
+                    // 更新并显示“加载更多”按钮
+                    document.getElementById('btn-count').innerText = fetchCount;
+                    loadMoreContainer.style.display = 'block';
+                }
+
+            } catch (error) {
+                console.error("获取数据失败:", error);
+                if (!isLoadMore) {
+                    container.innerHTML = `<div class="status-msg error">获取文章失败，可能是网络问题或 API 限制。<br><small>${error.message}</small></div>`;
+                } else {
+                    const appendLoading = document.getElementById('append-loading');
+                    if (appendLoading) appendLoading.remove();
+                    alert("加载更多失败，请检查网络。");
+                }
+            } finally {
+                // 恢复按钮可点击状态
+                refreshBtn.disabled = false;
+                loadMoreBtn.disabled = false;
+            }
+        }
+
+        // 监听输入框变化，实时更新“加载更多”按钮上的数字提示
+        document.getElementById('fetch-count').addEventListener('input', function(e) {
+            let val = parseInt(e.target.value);
+            if (!isNaN(val) && val > 0) {
+                document.getElementById('btn-count').innerText = val;
+            }
+        });
+
+        // 页面加载完成后立即执行
+        document.addEventListener('DOMContentLoaded', () => fetchArticles(false));
+    </script>
+
+</body>
+</html>
